@@ -1,0 +1,102 @@
+package com.app.ecom.service;
+
+import com.app.ecom.dto.*;
+import com.app.ecom.model.CartItem;
+import com.app.ecom.model.Product;
+import com.app.ecom.model.User;
+import com.app.ecom.repository.CartItemRepository;
+import com.app.ecom.repository.ProductRepository;
+import com.app.ecom.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+
+
+
+
+@Service
+@RequiredArgsConstructor
+public class CartService {
+
+    private final CartItemRepository cartItemRepository;
+    private final ProductRepository productRepository;
+    private final UserRepository userRepository;
+
+
+
+    public boolean addToCart(String userID, CartItemRequest request) {
+        Optional<Product> productOpt= productRepository.findById(request.getProductId());
+        if(productOpt.isEmpty()){
+            return false;
+        }
+
+        Product product = productOpt.get();
+        if(product.getStockQuantity() < request.getQuantity()){
+            return false;
+        }
+
+        Optional<User> userOpt = userRepository.findById(Long.valueOf(userID));
+        if(userOpt.isEmpty()) return false;
+
+        User user = userOpt.get();
+        CartItem existingCartItem = cartItemRepository.findByUserAndProduct(user, product);
+        if(existingCartItem != null){
+            //update teh quantity
+            existingCartItem.setQuantity(existingCartItem.getQuantity() + 1);
+            existingCartItem.setPrice(existingCartItem.getPrice().multiply(BigDecimal.valueOf(existingCartItem.getQuantity())));
+            cartItemRepository.save(existingCartItem);
+        }else{
+            //create new cart item
+            CartItem cartItem = new CartItem();
+            cartItem.setUser(user);
+            cartItem.setProduct(product);
+            cartItem.setQuantity(request.getQuantity());
+            cartItem.setPrice(product.getPrice().multiply(BigDecimal.valueOf(request.getQuantity())));
+            cartItemRepository.save(cartItem);
+
+        }
+        return true;
+    }
+
+    public boolean deleteItemFromCart(String userId, Long productId) {
+
+        Optional<Product> productOpt= productRepository.findById(productId);
+        Optional<User> userOpt = userRepository.findById(Long.valueOf(userId));
+
+        if(productOpt.isPresent() && userOpt.isPresent()){
+            cartItemRepository.deleteByUserAndProduct(userOpt.get(), productOpt.get());
+            return true;
+        }
+        return false;
+    }
+
+    public  List<CartItemResponse> getAllCartItems(String userId) {
+
+        return userRepository.findById(Long.valueOf(userId))
+                .map(cartItemRepository::findByUser)
+                .map(cartItems -> cartItems.stream()
+                        .map(this::mapToCartResponse)
+                        .toList())
+                .orElseGet(List::of);
+    }
+
+    private CartItemResponse mapToCartResponse(CartItem savedCartItem) {
+        CartItemResponse res = new CartItemResponse();
+
+        res.setProduct(savedCartItem.getProduct());
+        res.setQuantity(savedCartItem.getQuantity());
+        res.setPrice(savedCartItem.getPrice());
+
+        return res;
+    }
+
+    public void clearCart(String userId) {
+        userRepository.findById(Long.valueOf(userId)).ifPresent(
+                cartItemRepository::deleteByUser
+        );
+
+    }
+}
